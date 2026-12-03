@@ -40,7 +40,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-          image: nrt.ocir.io/nrznn4yiltsz/swkoo/backend:67430c198d80ab1720459e45011caeacb9406ade
+          image: nrt.ocir.io/nrznn4yiltsz/swkoo/backend:9af2d46b6f1f4a0788a55c54848a0b14d1b53a58
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
