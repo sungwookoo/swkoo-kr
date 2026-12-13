@@ -14,6 +14,7 @@ const nextConfig = {
   output: 'standalone',
   async rewrites() {
     return [
+      { source: '/portfolio/backend', destination: '/portfolio/index.html' },
       { source: '/portfolio', destination: '/portfolio/index.html' },
       { source: '/excel-service', destination: '/excel-service/index.html' },
       { source: '/excel-service/demo', destination: '/excel-service/demo.html' }
