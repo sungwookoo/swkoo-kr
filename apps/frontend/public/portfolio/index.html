@@ -68,7 +68,7 @@
 <p class="figure-note">실제 서비스 화면이 아닌 구조 설명입니다. 점수와 보정 사유는 예시입니다.</p>
 </figure>
 <p>보정된 점수는 <strong>원래 산출점수·적용점수·변경 사유를 구분</strong>해, 담당자가 현재 점수의 근거를 함께 확인하도록 설계했습니다. <strong>동시 수정은 버전 검사와 DB 잠금으로 보호</strong>하고, 원천 자료가 삭제돼도 보정 사유와 변경 이력이 남도록 구현했습니다.</p><h4>대학별 요구와 공통 처리의 경계</h4><p>대학마다 학생부 산식이 달라 변경 범위를 좁힐 필요가 있었습니다. 저는 <strong>학교별 계산과 공통 자료 조회·저장을 분리</strong>해 산식 변경의 영향이 공통 처리에 번지지 않도록 설계했습니다. 수능 환산은 산출 설정과 환산표를 읽어 처리하도록 구성했습니다.</p>
-<h4>재산출 실패로 기존 결과가 사라지지 않도록</h4><p>선택한 전형의 계산이 <strong>모두 성공했을 때 새 결과로 교체</strong>하고, 계산 중이거나 실패하면 기존 완료 결과를 유지하도록 개발했습니다. 검증 화면·PDF·Excel·외부 반출이 같은 저장 결과를 사용하도록 연결했습니다.</p><p class="note">해당 워크플로 전환은 병합·개발 환경 배포 및 출력·연동 검증을 완료했습니다. 개발 환경의 재산출·반출 동시 실행 최종 검증은 진행 중입니다.</p><p class="note">개발 이후 현재까지 유지보수·개선 개발을 이어가고 있습니다. 학교별 추가개발·유지보수와 운영은 부서 운영자·동료 개발자들과 함께 진행합니다.</p><p class="related-work">이 시스템에서 이어진 개선 <a href="#performance">저장 병목·결과 검증 ↗</a><a href="#integration">실패에 대비한 자료 연계 ↗</a></p><p class="tech">Next.js · NestJS · PostgreSQL · Prisma · Redis</p></div></article>
+<h4>공식 점수를 보존하며 다른 산식 비교</h4><p>같은 지원자 자료에 현재 산식과 비교 산식을 각각 적용하는 기능을 개발했습니다. 비교 결과는 따로 저장해 공식 점수와 입학전형시스템 반출에 반영되지 않도록 했습니다. 한 대학 수시 운영에서 <strong>지원자 208명에 세 기준을 적용</strong>하고 화면·엑셀·PDF 집계를 대조했습니다.</p><h4>재산출 실패로 기존 결과가 사라지지 않도록</h4><p>선택한 전형의 계산이 <strong>모두 성공했을 때 새 결과로 교체</strong>하고, 계산 중이거나 실패하면 기존 완료 결과를 유지하도록 개발했습니다. 검증 화면·PDF·Excel·외부 반출이 같은 저장 결과를 사용하도록 연결했습니다.</p><p class="note">해당 워크플로 전환은 병합·개발 환경 배포 및 출력·연동 검증을 완료했습니다. 개발 환경의 재산출·반출 동시 실행 최종 검증은 진행 중입니다.</p><p class="note">개발 이후 현재까지 유지보수·개선 개발을 이어가고 있습니다. 학교별 추가개발·유지보수와 운영은 부서 운영자·동료 개발자들과 함께 진행합니다.</p><p class="related-work">이 시스템에서 이어진 개선 <a href="#performance">저장 병목·결과 검증 ↗</a><a href="#integration">실패에 대비한 자료 연계 ↗</a></p><p class="tech">Next.js · NestJS · PostgreSQL · Prisma · Redis</p></div></article>
 <article class="case" id="admissions">
 <div class="case-head"><div class="case-meta"><b>02 · 입학전형</b><span>입학전형시스템<br> 팀 프로젝트 개발 참여</span></div><div><h3>접수 현황이 바뀌어도 출력 당시의 기록은 보존</h3><p class="result">입학전형시스템의 웹 전환에 참여해, <strong>현재 접수 현황과 이미 출력한 보고서를 구분해 관리하도록 설계·개발했습니다.</strong> 업로드 결과 확인과 자료 일괄 수정도 맡았습니다.</p></div></div>
 <div class="case-body"><p class="note">성적산출 시스템과 함께 구성된 제품으로, 2027학년도 수시에 사용 중입니다.</p>
@@ -113,7 +113,7 @@
 <div class="career"><div class="career-date">2022.07–2023.06</div><div><h3>삼성 청년 SW 아카데미 8기</h3><p>Java 전공 트랙</p><p style="margin-top:12px">교육 프로젝트인 <strong>AI 사진 생성·편집 앱</strong>에서 인프라를 맡았습니다(2023.04–05). EC2 두 대로 Kubernetes 클러스터를 구성하고, Jenkins 배포 파이프라인과 EFK 로그 수집 환경을 구축했습니다.</p></div></div>
 </section>
 </div></main>
-<footer class="wrap"><span>구성우 · 원고 수정 2026.12.13</span><a href="mailto:sungwookoo.dev@gmail.com">sungwookoo.dev@gmail.com</a></footer>
+<footer class="wrap"><span>구성우 · 원고 수정 2026.12.15</span><a href="mailto:sungwookoo.dev@gmail.com">sungwookoo.dev@gmail.com</a></footer>
 <script>
 const koreaDate = new Intl.DateTimeFormat('sv-SE', {
  timeZone:'Asia/Seoul', year:'numeric', month:'2-digit'
