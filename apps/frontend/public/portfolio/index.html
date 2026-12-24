@@ -79,7 +79,7 @@
 <div><dt>수능최저 연동</dt><dd>결과 수신 → 수험번호 매칭·미리보기 → 저장 → 사정제외 반영을 연결했습니다. <strong>이미 다른 사유로 제외된 지원자는 덮어쓰지 않도록</strong> 처리했습니다.</dd></div>
 <div><dt>후보 인원 설정</dt><dd>최초합격자 최종심사에서 모집단위별 후보 인원을 설정하도록 개발했습니다. <strong>변경 사유·이력과 동시 수정 검사</strong>를 연결하고, 재선발 전에는 최종 마감을 차단했습니다.</dd></div>
 <div><dt>업로드·자료 수정</dt><dd>파일별 <strong>성공·실패·미확인</strong>을 실행 이력으로 구분했습니다. 일괄 수정은 미선택 필드·다른 서비스 자료를 보존하고 500건 단위로 저장·롤백하며, 앞서 성공한 묶음은 유지합니다.</dd></div>
-<div><dt>개인정보·연계</dt><dd>서버에서 동일인을 비교하고 권한·감사 기록을 확인하는 출력 경로에 연결했습니다. 외부 전달용 <strong>서비스·용도별 가상 식별키</strong>와 성적산출용 대량 학생부 반출 경로를 구현했습니다.</dd></div></dl>
+<div><dt>개인정보·외부 제출</dt><dd>권한과 감사 기록을 확인하는 출력 경로에 동일인 비교와 외부 전달용 가상 식별키를 연결했습니다. 제출 파일은 <strong>합격자 전체와 등록 여부를 담는 과정, 등록자만 담는 과정</strong>으로 나눴습니다. 운영에서 두 파일을 내려받아 대상 인원, 중복 여부, 파일 규격 및 출력 이력을 확인했습니다.</dd></div></dl>
 <p class="related-work">제품 간 연계 사례 <a href="#integration">실패에 대비한 자료 연계 ↗</a></p><p class="tech">TypeScript · Next.js · Prisma · PostgreSQL · Excel / PDF</p></div></article>
 <article class="case" id="delivery">
 <div class="case-head"><div class="case-meta"><b>03 · 배포 전환</b><span>이전 팀<br> 부서 전체 솔루션</span></div><div><h3>두 운영 환경을 k3s·Argo CD로</h3><p class="result">부서 최초 k3s 애플리케이션 이관을 주도하고, <strong>모든 솔루션 프로젝트의 k3s·Argo CD 전환을 이끌었습니다.</strong></p></div></div>
@@ -113,7 +113,7 @@
 <div class="career"><div class="career-date">2022.07–2023.06</div><div><h3>삼성 청년 SW 아카데미 8기</h3><p>Java 전공 트랙</p><p style="margin-top:12px">교육 프로젝트인 <strong>AI 사진 생성·편집 앱</strong>에서 인프라를 맡았습니다(2023.04–05). EC2 두 대로 Kubernetes 클러스터를 구성하고, Jenkins 배포 파이프라인과 EFK 로그 수집 환경을 구축했습니다.</p></div></div>
 </section>
 </div></main>
-<footer class="wrap"><span>구성우 · 원고 수정 2026.12.15</span><a href="mailto:sungwookoo.dev@gmail.com">sungwookoo.dev@gmail.com</a></footer>
+<footer class="wrap"><span>구성우 · 원고 수정 2026.12.22</span><a href="mailto:sungwookoo.dev@gmail.com">sungwookoo.dev@gmail.com</a></footer>
 <script>
 const koreaDate = new Intl.DateTimeFormat('sv-SE', {
  timeZone:'Asia/Seoul', year:'numeric', month:'2-digit'
