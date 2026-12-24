@@ -50,7 +50,7 @@ export interface ValidationResult {
  *  IP / protocol prefix / apex / reserved docs domains all rejected.
  *  Uses tldts (public suffix list) for apex detection so co.kr / co.uk and
  *  other multi-label TLDs are handled correctly. */
-export function validateCustomDomain(input: string): ValidationResult {
+export function validateCustomDomain(input: string, allowApex = false): ValidationResult {
   if (!input) return { ok: false, reason: 'EMPTY' };
   const trimmed = input.trim();
   if (!trimmed) return { ok: false, reason: 'EMPTY' };
@@ -92,7 +92,7 @@ export function validateCustomDomain(input: string): ValidationResult {
   }
 
   // Apex: the entered hostname IS the registrable domain. v1 territory.
-  if (normalized === parsed.domain) {
+  if (!allowApex && normalized === parsed.domain) {
     return { ok: false, reason: 'APEX_NOT_SUPPORTED' };
   }
 

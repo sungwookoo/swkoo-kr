@@ -12,6 +12,7 @@ import { DnsResolver } from './dns-resolver';
 import { DomainController } from './domain.controller';
 import { CustomDomainsRepository } from './domain.repository';
 import { DomainService } from './domain.service';
+import { DomainRoutes } from './domain-routes';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { DomainService } from './domain.service';
     DnsResolver,
     CertStatusCache,
     DomainService,
+    DomainRoutes,
   ],
   exports: [CustomDomainsRepository, DnsResolver],
 })

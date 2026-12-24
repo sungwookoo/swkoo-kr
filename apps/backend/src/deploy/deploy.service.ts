@@ -830,7 +830,7 @@ export class DeployService {
       // this to find the right GitHub Actions runs.
       sourceRepo: `${owner}/${repo}`,
       appsDomain: this.config.appsDomain,
-      customDomain: existingDomain ? { domain: existingDomain.domain } : undefined,
+      customDomain: existingDomain ? { domain: existingDomain.domain, routeManifest: existingDomain.routeManifest } : undefined,
       storageProfile: effectiveStorageProfile,
     };
 

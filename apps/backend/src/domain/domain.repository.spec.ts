@@ -51,7 +51,7 @@ describe('CustomDomainsRepository', () => {
     expect(repo.findByDomain('shared.example-host.com')).toBeDefined();
     expect(() =>
       seed(repo, { userId: 2, login: 'bob', appName: 'app2', domain: 'shared.example-host.com' })
-    ).toThrow(/UNIQUE constraint failed.*domain/);
+    ).toThrow('이미 등록된 도메인이 포함되어 있습니다.');
   });
 
   it('UNIQUE (user_id, app_name) prevents two domains on one app', () => {

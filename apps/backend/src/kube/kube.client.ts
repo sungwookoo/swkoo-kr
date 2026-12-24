@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { AppsV1Api, BatchV1Api, CoreV1Api, CustomObjectsApi, KubeConfig } from '@kubernetes/client-node';
+import { AppsV1Api, BatchV1Api, CoreV1Api, CustomObjectsApi, KubeConfig, NetworkingV1Api } from '@kubernetes/client-node';
 
 /**
  * Thin wrapper around @kubernetes/client-node. Loads the in-cluster
@@ -15,6 +15,7 @@ export class KubeClient implements OnModuleInit {
   apps?: AppsV1Api;
   custom?: CustomObjectsApi;
   batch?: BatchV1Api;
+  networking?: NetworkingV1Api;
 
   onModuleInit(): void {
     try {
@@ -24,6 +25,7 @@ export class KubeClient implements OnModuleInit {
       this.apps = kc.makeApiClient(AppsV1Api);
       this.custom = kc.makeApiClient(CustomObjectsApi);
       this.batch = kc.makeApiClient(BatchV1Api);
+      this.networking = kc.makeApiClient(NetworkingV1Api);
       this.logger.log('Loaded in-cluster KubeConfig');
     } catch (err) {
       this.logger.warn(
@@ -56,7 +58,8 @@ export class KubeClient implements OnModuleInit {
 }
 
 export interface CertificateResource {
-  metadata?: { name?: string; namespace?: string };
+  metadata?: { name?: string; namespace?: string; ownerReferences?: { kind: string; name: string; uid: string }[] };
+  spec?: { dnsNames?: string[]; secretName?: string; issuerRef?: { name: string; kind?: string } };
   status?: {
     conditions?: Array<{
       type: string;
@@ -66,5 +69,6 @@ export interface CertificateResource {
       lastTransitionTime?: string;
     }>;
     notAfter?: string;
+    renewalTime?: string;
   };
 }

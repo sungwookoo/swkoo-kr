@@ -138,16 +138,29 @@ afterEach(() => {
 // ---------------- empty ----------------
 
 describe('DomainPanel — empty state (cname_token framing)', () => {
-  it('renders CNAME-한-줄 headline + placeholder + 도메인 추가 button', () => {
+  it('offers subdomain, root + www, and import modes', () => {
     setDomain(emptyInfo());
     render(<DomainPanel {...panelProps} />);
 
-    expect(screen.getByText(/도메인 앞에 붙일 이름을 정하세요/)).toBeInTheDocument();
-    expect(screen.getByText(/CNAME 한 줄만 추가하면 됩니다/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '연결 방식' })).toHaveValue('domain');
+    expect(screen.getByRole('option', { name: '루트 + www 연결' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '기존 루트 + www 연결 가져오기' })).toBeInTheDocument();
     expect(
       screen.getByPlaceholderText(/www\.your-domain\.com 또는 portfolio\.your-domain\.com/)
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '도메인 추가' })).toBeInTheDocument();
+  });
+  it('submits the chosen primary host when importing existing routing', async () => {
+    setDomain(emptyInfo());
+    mockRegisterDomain.mockResolvedValueOnce(emptyInfo());
+    const user = userEvent.setup();
+    render(<DomainPanel {...panelProps} />);
+    await user.selectOptions(screen.getByRole('combobox', { name: '연결 방식' }), 'import');
+    await user.selectOptions(screen.getByRole('combobox', { name: '대표 HTTPS 주소' }), 'www');
+    await user.type(screen.getByPlaceholderText('your-domain.com'), 'garden-team.co.kr');
+    await user.click(screen.getByRole('button', { name: '도메인 추가' }));
+    expect(mockRegisterDomain).toHaveBeenLastCalledWith(panelProps.login, panelProps.repo,
+      'garden-team.co.kr', { primary: 'www', importExisting: true });
   });
 });
 

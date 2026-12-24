@@ -5,6 +5,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   HttpCode,
   Inject,
   NotFoundException,
@@ -14,7 +15,7 @@ import {
   UseGuards,
   forwardRef,
 } from '@nestjs/common';
-import { IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 import { CurrentDeployment, DeployService } from '../deploy/deploy.service';
 import { AuthedRequest, JwtAuthGuard } from '../onboarding/jwt-auth.guard';
@@ -24,6 +25,14 @@ class RegisterDomainDto {
   @IsString()
   @MaxLength(253)
   domain!: string;
+
+  @IsOptional()
+  @IsIn(['apex', 'www'])
+  primary?: 'apex' | 'www';
+
+  @IsOptional()
+  @IsBoolean()
+  importExisting?: boolean;
 }
 
 @Controller('deploy/domain')
@@ -38,6 +47,7 @@ export class DomainController {
   ) {}
 
   @Get(':login/:repo')
+  @Header('Cache-Control', 'private, no-store')
   async get(
     @Req() req: AuthedRequest,
     @Param('login') login: string,
@@ -48,6 +58,7 @@ export class DomainController {
   }
 
   @Post(':login/:repo')
+  @Header('Cache-Control', 'private, no-store')
   async register(
     @Req() req: AuthedRequest,
     @Param('login') login: string,
@@ -59,10 +70,13 @@ export class DomainController {
       userId: req.user.id,
       current,
       domain: body.domain,
+      ...(body.primary ? { primary: body.primary } : {}),
+      ...(body.importExisting ? { importExisting: true } : {}),
     });
   }
 
   @Post(':login/:repo/verify')
+  @Header('Cache-Control', 'private, no-store')
   async verify(
     @Req() req: AuthedRequest,
     @Param('login') login: string,

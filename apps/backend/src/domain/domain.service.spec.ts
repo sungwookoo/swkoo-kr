@@ -109,7 +109,7 @@ function makeService(opts: {
     discordBuildFailureWebhookUrl: opts.discordBuildFailureWebhookUrl,
   } as ConfigType<typeof onboardingConfig>;
 
-  const service = new DomainService(repo, dns, githubApp, certCache, users, config);
+  const service = new DomainService(repo, dns, githubApp, certCache, users, config, {} as never);
   return { service, repo, dns, githubApp, certCache, users };
 }
 

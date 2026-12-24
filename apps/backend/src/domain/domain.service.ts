@@ -7,10 +7,12 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import axios from 'axios';
 import { randomUUID } from 'node:crypto';
+import { isIPv4 } from 'node:net';
 import { parse } from 'tldts';
 
 import { onboardingConfig } from '../config/onboarding.config';
@@ -23,6 +25,7 @@ import { GithubAppService } from '../github-app/github-app.service';
 import { UsersRepository } from '../onboarding/users.repository';
 import { CertStatusCache } from './cert-status-cache';
 import { DnsResolver } from './dns-resolver';
+import { DomainRoutes, serializeDomainRoutes } from './domain-routes';
 import {
   CustomDomainRow,
   CustomDomainStatus,
@@ -83,6 +86,15 @@ export interface DomainInfo {
   suggestedSubdomain: string | null;
   certificateReady: boolean;
   certificateError: string | null;
+  certificateExpiresAt?: string;
+  certificateRenewalAt?: string;
+  certificateIssuing?: boolean;
+  pair?: {
+    alias: string;
+    primary: string;
+    imported: boolean;
+    records: { type: 'A' | 'CNAME' | 'TXT'; host: string; value: string }[];
+  };
   /** Resolved external URL when status === 'active' and cert is ready. */
   url: string | null;
 }
@@ -106,7 +118,8 @@ export class DomainService {
     private readonly certCache: CertStatusCache,
     private readonly users: UsersRepository,
     @Inject(onboardingConfig.KEY)
-    private readonly config: ConfigType<typeof onboardingConfig>
+    private readonly config: ConfigType<typeof onboardingConfig>,
+    private readonly routes: DomainRoutes
   ) {}
 
   private cooldownKey(login: string, appName: string, domain: string): string {
@@ -153,12 +166,15 @@ export class DomainService {
     userId: number;
     current: CurrentDeployment;
     domain: string;
+    primary?: 'apex' | 'www';
+    importExisting?: boolean;
   }): Promise<DomainInfo> {
     const { userId, current, domain } = args;
     const login = current.deploymentKey ?? current.login;
     const appName = current.appName;
 
-    const validation = validateCustomDomain(domain);
+    const hasPair = Boolean(args.primary || args.importExisting || this.config.customDomainIpv4);
+    const validation = validateCustomDomain(domain, hasPair);
     if (!validation.ok) {
       // Apex gets enriched payload so the panel can offer "use www.<domain>"
       // without shipping a PSL parser. For apex the input IS the registrable
@@ -178,10 +194,20 @@ export class DomainService {
       });
     }
     const normalized = validation.normalized as string;
+    const pair = normalized === validation.registrable;
+    const alias = `www.${normalized}`;
+    if (pair && (!this.config.customDomainIpv4 || !isIPv4(this.config.customDomainIpv4))) {
+      throw new ServiceUnavailableException('루트 도메인 연결 설정을 확인하지 못했습니다.');
+    }
+    if ((!pair && (args.primary || args.importExisting)) ||
+        (pair && (!validateCustomDomain(alias).ok || (TXT_PREFIX + alias).length > 253))) {
+      throw new BadRequestException('루트 도메인과 www를 함께 등록할 수 있는 주소를 입력해 주세요.');
+    }
 
     // Reject if (a) user already has a domain on this app, or (b) the
     // domain is taken globally. We hit DB twice but both are O(1) indexed
     // reads.
+    if (this.config.customDomainIpv4) this.repo.expireUnverifiedPairs();
     const existing = this.repo.findByLoginApp(login, appName);
     if (existing) {
       throw new ConflictException({
@@ -212,9 +238,11 @@ export class DomainService {
       login,
       appName,
       domain: normalized,
-      scheme: 'cname_token',
+      scheme: pair ? 'apex_www' : 'cname_token',
       verificationToken: token,
-      expectedCname,
+      expectedCname: pair ? normalized : expectedCname,
+      ...(pair ? { aliasDomain: alias, aliasToken: TOKEN_PREFIX + randomUUID().replace(/-/g, ''),
+        primaryHost: args.primary === 'www' ? alias : normalized, importExisting: args.importExisting } : {}),
     });
     this.users.audit({
       actor: current.login,
@@ -230,6 +258,7 @@ export class DomainService {
    *  pending|error → verified → applying. Idempotent on re-call for the
    *  same row: if already applying|active, no-op. */
   async verify(current: CurrentDeployment): Promise<DomainInfo> {
+    if (this.config.customDomainIpv4) this.repo.expireUnverifiedPairs();
     const login = current.deploymentKey ?? current.login;
     const appName = current.appName;
     const row = this.repo.findByLoginApp(login, appName);
@@ -239,7 +268,7 @@ export class DomainService {
         message: '등록된 도메인이 없습니다. 먼저 도메인을 추가하세요.',
       });
     }
-    if (row.status === 'applying' || row.status === 'active') {
+    if (row.status === 'applying' || row.status === 'active' || row.status === 'removing') {
       // Idempotent early-return — no DNS query, no GitHub call. Don't
       // burn the cooldown budget on a free read.
       return this.toInfo(row);
@@ -296,13 +325,21 @@ export class DomainService {
     // Promote to verified, then commit. Two-step so an interrupt between
     // them leaves the row in `verified` with no commit — manual retry of
     // /verify resumes the commit. (Pure UX preference; could collapse.)
-    this.repo.clearError(row.id);
-    this.repo.updateStatus(row.id, 'verified', {
-      verifiedAt: new Date().toISOString(),
-    });
-
     try {
-      const sha = await this.commitCustomDomainIngress(row);
+      let sha: string;
+      const plan = row.scheme === 'apex_www' ? await this.routes.prepare(row) : null;
+      if (!plan && this.config.customDomainIpv4) {
+        await this.routes.assertAvailable(row, row.appliedCommit ? [`${row.appName}-custom-domain`] : []);
+      }
+      this.repo.clearError(row.id);
+      this.repo.updateStatus(row.id, 'verified', { verifiedAt: new Date().toISOString() });
+      if (plan) {
+        const manifest = serializeDomainRoutes(plan.resources);
+        const prepared = this.repo.saveRouteManifest(row.id, manifest, plan.certificateName);
+        sha = await this.commitPair(prepared, false);
+      } else {
+        sha = await this.commitCustomDomainIngress(row);
+      }
       this.repo.markApplied(row.id, sha);
       const updated = this.repo.updateStatus(row.id, 'applying');
       this.users.audit({
@@ -314,6 +351,13 @@ export class DomainService {
       });
       return this.toInfo(updated ?? row);
     } catch (err) {
+      if (row.scheme === 'apex_www' || this.config.customDomainIpv4 && err instanceof HttpException) {
+        const failed = this.repo.updateStatus(row.id, 'error', {
+          lastError: err instanceof HttpException ? err.message : '도메인 설정 저장에 실패했습니다. 다시 시도해 주세요.',
+          lastErrorReason: err instanceof ConflictException ? 'DOMAIN_ROUTE_CONFLICT' : 'COMMIT_FAILED',
+        });
+        return this.toInfo(failed ?? row);
+      }
       const msg = (err as Error).message;
       const errored = this.repo.updateStatus(row.id, 'error', {
         lastError: `manifest 커밋 실패: ${msg}`,
@@ -347,6 +391,19 @@ export class DomainService {
     const row = this.repo.findByLoginApp(login, appName);
     if (!row) {
       // Idempotent — caller sees 204 either way.
+      return;
+    }
+    if (row.scheme === 'apex_www') {
+      if (row.routeManifest && row.status !== 'removing') {
+        await this.commitPair(row, true);
+        this.repo.updateStatus(row.id, 'removing');
+      }
+      if (!row.routeManifest || row.importExisting || await this.routes.removed(row)) {
+        this.repo.delete(row.id);
+        if (row.certificateName) this.certCache.invalidate(`user-${login}`, row.certificateName);
+      }
+      this.users.audit({ actor: current.login, action: row.importExisting ? 'DOMAIN_IMPORT_UNDO' : 'DOMAIN_REMOVE_REQUESTED',
+        target: `${login}/${appName}:${row.domain}`, reason: null, metaJson: null });
       return;
     }
     // Only commit deletion if a manifest actually landed. A pending row
@@ -393,6 +450,35 @@ export class DomainService {
   private async checkDns(
     row: CustomDomainRow
   ): Promise<{ reason: string; message: string } | null> {
+    if (row.scheme === 'apex_www') {
+      const ipv4 = this.config.customDomainIpv4;
+      const alias = row.aliasDomain!;
+      const absentAsEmpty = (error: NodeJS.ErrnoException): string[] => {
+        if (error.code === 'ENODATA' || error.code === 'ENOTFOUND') return [];
+        throw error;
+      };
+      try {
+        const [apexProof, aliasProof, addresses, cnames, ipv6] = await Promise.all([
+          this.dns.resolveTxt(TXT_PREFIX + row.domain).catch(absentAsEmpty),
+          this.dns.resolveTxt(TXT_PREFIX + alias).catch(absentAsEmpty),
+          this.dns.resolveA(row.domain).catch(absentAsEmpty),
+          this.dns.resolveCname(alias).catch(absentAsEmpty),
+          this.dns.resolveAAAA(row.domain).catch(absentAsEmpty),
+        ]);
+        if (!apexProof.includes(TXT_VALUE_PREFIX + row.verificationToken) ||
+            !aliasProof.includes(TXT_VALUE_PREFIX + row.aliasToken)) {
+          const host = !apexProof.includes(TXT_VALUE_PREFIX + row.verificationToken) ? row.domain : alias;
+          return { reason: 'DNS_TXT_MISMATCH', message: `${host}의 소유권 확인 TXT 레코드를 확인해 주세요.` };
+        }
+        if (!ipv4 || !addresses.length || addresses.some(value => value !== ipv4) || ipv6.length ||
+            cnames.length !== 1 || cnames[0].toLowerCase().replace(/\.$/, '') !== row.domain) {
+          return { reason: 'DNS_PAIR_MISMATCH', message: '루트 A와 www CNAME이 표시된 주소를 가리키는지, 충돌하는 AAAA 레코드가 있는지 확인해 주세요.' };
+        }
+        return null;
+      } catch {
+        return { reason: 'DNS_LOOKUP_FAILED', message: 'DNS 레코드를 조회할 수 없습니다. 잠시 후 다시 시도해 주세요.' };
+      }
+    }
     // v0.2 cname_token: the tokenized CNAME target is the whole proof —
     // no TXT step. v0 txt_cname rows (grandfathered) still require the
     // TXT challenge before the CNAME check below.
@@ -575,17 +661,47 @@ export class DomainService {
       .join('\n');
   }
 
+  private async commitPair(row: CustomDomainRow, remove: boolean): Promise<string> {
+    const owner = this.config.deployOwner;
+    const repo = row.login;
+    const token = await this.githubApp.getInstallationTokenForRepo(owner, repo, { contents: 'write' });
+    const { data } = await axios.get<{ object: { sha: string } }>(`https://api.github.com/repos/${owner}/${repo}/git/ref/heads/main`, {
+      headers: { Authorization: `Bearer ${token}` }, timeout: 5000,
+    });
+    const head = data.object.sha;
+    const path = getCustomDomainIngressPath(row.appName);
+    const kustomization = await this.fetchFile(owner, repo, 'kustomization.yaml', token, head);
+    const lines = kustomization.trimEnd().split(/\r?\n/);
+    const entry = `- ${path}`;
+    const present = lines.some(line => line.trim() === entry);
+    if (remove && !present) return head;
+    const next = remove ? lines.filter(line => line.trim() !== entry) : lines;
+    if (!remove && !present) {
+      const resources = lines.indexOf('resources:');
+      if (resources === -1) throw new ConflictException('배포 저장소의 리소스 목록을 확인할 수 없습니다.');
+      next.splice(resources + 1, 0, `  ${entry}`);
+    }
+    return this.githubApp.commitFilesAtomic({
+      owner, repo, branch: 'main', token, expectedHeadSha: head,
+      files: { 'kustomization.yaml': next.join('\n') + '\n', ...(remove ? {} : { [path]: row.routeManifest! }) },
+      ...(remove ? { deletePaths: [path] } : {}),
+      message: `chore(domain): ${remove ? 'remove' : row.importExisting ? 'adopt' : 'add'} ${row.domain} routing`,
+    });
+  }
+
   private async fetchFile(
     owner: string,
     repo: string,
     path: string,
-    token: string
+    token: string,
+    ref?: string
   ): Promise<string> {
     // Direct authenticated read — avoids adding a public method on
     // GithubAppService just for read-by-path.
     const resp = await axios.get<{ content: string; encoding: string }>(
       `https://api.github.com/repos/${owner}/${repo}/contents/${path}`,
       {
+        params: ref ? { ref } : undefined,
         headers: {
           Authorization: `token ${token}`,
           Accept: 'application/vnd.github+json',
@@ -597,23 +713,31 @@ export class DomainService {
   }
 
   private async toInfo(row: CustomDomainRow): Promise<DomainInfo> {
+    if (row.status === 'removing' && await this.routes.removed(row).catch(() => false)) {
+      this.repo.delete(row.id);
+      return this.emptyInfo();
+    }
     const ns = `user-${row.login}`;
-    const certName = `${row.appName}-custom-domain-tls`;
+    const certName = row.certificateName ?? `${row.appName}-custom-domain-tls`;
     const cert = await this.certCache.get(ns, certName);
+    const certificateReady = cert.ready && (row.scheme !== 'apex_www' ||
+      Boolean(cert.dnsNames?.includes(row.domain) && cert.dnsNames?.includes(row.aliasDomain!)));
 
     // Opportunistic state transition: when ArgoCD has synced the new
     // Ingress and cert-manager has issued the cert, flip applying →
     // active. Done in toInfo (GET path) so we don't need a cron.
     let row2 = row;
-    if (row.status === 'applying' && cert.ready) {
-      row2 = this.repo.updateStatus(row.id, 'active') ?? row;
-      this.users.audit({
+    if (row.status === 'applying' && certificateReady && (row.scheme !== 'apex_www' ||
+        await this.routes.current(row).catch(() => false))) {
+      const promoted = this.repo.updateStatus(row.id, 'active', { expectedStatus: 'applying' });
+      if (promoted) this.users.audit({
         actor: this.users.findById?.(row.userId)?.githubLogin ?? row.login,
         action: 'DOMAIN_ACTIVE',
         target: `${row.login}/${row.appName}:${row.domain}`,
         reason: null,
         metaJson: null,
       });
+      row2 = promoted ?? this.repo.findByLoginApp(row.login, row.appName) ?? row;
     }
 
     // TXT row only for the grandfathered v0 scheme; cname_token rows
@@ -642,7 +766,7 @@ export class DomainService {
       verificationToken: row2.status === 'pending' || row2.status === 'error'
         ? row2.verificationToken
         : null,
-      dnsRecords: row2.status !== 'active'
+      dnsRecords: row2.status !== 'active' && row2.scheme !== 'apex_www'
         ? {
             txt: txtRecord,
             cname: { host: row2.domain, target: row2.expectedCname },
@@ -653,9 +777,21 @@ export class DomainService {
       lastErrorReason: row2.lastErrorReason,
       registrableDomain,
       suggestedSubdomain,
-      certificateReady: cert.ready,
-      certificateError: cert.fetchError ?? null,
-      url: row2.status === 'active' && cert.ready ? `https://${row2.domain}` : null,
+      certificateReady,
+      certificateError: cert.fetchError ?? cert.issuanceMessage ?? null,
+      ...(cert.notAfter ? { certificateExpiresAt: cert.notAfter } : {}),
+      ...(cert.renewalTime ? { certificateRenewalAt: cert.renewalTime } : {}),
+      ...(cert.issuing ? { certificateIssuing: true } : {}),
+      ...(row2.scheme === 'apex_www' ? { pair: {
+        alias: row2.aliasDomain!, primary: row2.primaryHost!, imported: Boolean(row2.importExisting),
+        records: row2.status === 'active' ? [] : [
+          { type: 'A', host: row2.domain, value: this.config.customDomainIpv4 ?? '' },
+          { type: 'CNAME', host: row2.aliasDomain!, value: row2.domain },
+          { type: 'TXT', host: TXT_PREFIX + row2.domain, value: TXT_VALUE_PREFIX + row2.verificationToken },
+          { type: 'TXT', host: TXT_PREFIX + row2.aliasDomain, value: TXT_VALUE_PREFIX + row2.aliasToken },
+        ],
+      } } : {}),
+      url: row2.status === 'active' && certificateReady ? `https://${row2.primaryHost ?? row2.domain}` : null,
     };
   }
 

@@ -10,6 +10,10 @@ export interface CertStatus {
   message?: string;
   /** When the cert was last marked Ready=True. Useful for UI display. */
   notAfter?: string;
+  renewalTime?: string;
+  issuing?: boolean;
+  issuanceMessage?: string;
+  dnsNames?: string[];
   /** When the cache observation was taken (epoch ms). */
   observedAt: number;
   /** Truthy when the live read failed (cluster unreachable, 404 etc.). */
@@ -55,11 +59,16 @@ export class CertStatusCache {
         return { ready: false, observedAt, fetchError: 'cert not found' };
       }
       const ready = cert.status?.conditions?.find((c) => c.type === 'Ready');
+      const issuing = cert.status?.conditions?.find(c => c.type === 'Issuing');
       return {
         ready: ready?.status === 'True',
         reason: ready?.reason,
         message: ready?.message,
         notAfter: cert.status?.notAfter,
+        renewalTime: cert.status?.renewalTime,
+        issuing: issuing?.status === 'True',
+        issuanceMessage: issuing?.message ?? (ready?.status !== 'True' ? ready?.message : undefined),
+        dnsNames: cert.spec?.dnsNames,
         observedAt,
       };
     } catch (err) {

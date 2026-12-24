@@ -59,6 +59,12 @@ spec:
                   optional: true
             - name: TRUSTED_PROXY_CIDRS
               value: "10.42.0.0/16,10.0.0.147/32"
+            - name: CUSTOM_DOMAIN_IPV4
+              valueFrom:
+                configMapKeyRef:
+                  name: swkoo-custom-domains
+                  key: ipv4
+                  optional: true
             - name: TOKEN_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:

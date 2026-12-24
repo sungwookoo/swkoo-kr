@@ -55,15 +55,11 @@ export function DomainPanel({ login, repo, fallbackLiveUrl }: DomainPanelProps):
     <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/30 p-4">
       <header className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-medium text-slate-300">커스텀 도메인</h3>
-        <span className="font-mono text-[10px] uppercase tracking-wide text-slate-600">
-          v0.2 · CNAME 1줄
-        </span>
       </header>
 
       <p className="text-xs text-slate-500">
         기본 URL <span className="font-mono text-slate-400">{fallbackLiveUrl}</span> 는 항상 활성입니다.
-        본인 소유 서브도메인(예: <span className="font-mono">app.your-domain.com</span>)을 추가로 연결할 수 있습니다.
-        루트 도메인(<span className="font-mono">example.com</span>)은 v0에서 지원하지 않습니다.
+        본인 소유 서브도메인이나 루트와 www 주소를 연결할 수 있습니다.
       </p>
 
       {loadError && isPermissionError && (
@@ -119,6 +115,9 @@ export function DomainPanel({ login, repo, fallbackLiveUrl }: DomainPanelProps):
       {!loadError && domain && domain.status === 'active' && (
         <ActiveState login={login} repo={repo} info={domain} onChanged={onChanged} />
       )}
+      {!loadError && domain?.status === 'removing' && (
+        <p role="status" className="text-sm text-slate-400">라우팅을 정리하는 중입니다.</p>
+      )}
     </div>
   );
 }
@@ -137,6 +136,8 @@ function EmptyState({
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ReasonedError | null>(null);
+  const [mode, setMode] = useState<'domain' | 'apex' | 'import'>('domain');
+  const [primary, setPrimary] = useState<'apex' | 'www'>('apex');
 
   const submit = async (value: string): Promise<void> => {
     const v = value.trim();
@@ -144,7 +145,8 @@ function EmptyState({
     setBusy(true);
     setErr(null);
     try {
-      await registerDomain(login, repo, v);
+      if (mode === 'domain') await registerDomain(login, repo, v);
+      else await registerDomain(login, repo, v, { primary, importExisting: mode === 'import' });
       await onChanged();
       setInput('');
     } catch (e) {
@@ -158,16 +160,30 @@ function EmptyState({
 
   return (
     <div className="space-y-2 border-t border-slate-900 pt-3">
-      <p className="text-sm text-slate-200">
-        도메인 앞에 붙일 이름을 정하세요.
-        <span className="text-slate-400"> DNS 관리 화면에서 CNAME 한 줄만 추가하면 됩니다.</span>
-      </p>
+      <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+        연결 방식
+        <select value={mode} onChange={e => setMode(e.target.value as typeof mode)} className="rounded border border-slate-700 bg-slate-950 p-1">
+          <option value="domain">서브도메인</option>
+          <option value="apex">루트 + www 연결</option>
+          <option value="import">기존 루트 + www 연결 가져오기</option>
+        </select>
+      </label>
+      {mode !== 'domain' && (
+        <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+          대표 HTTPS 주소
+          <select value={primary} onChange={e => setPrimary(e.target.value as typeof primary)} className="rounded border border-slate-700 bg-slate-950 p-1">
+            <option value="apex">루트 주소</option>
+            <option value="www">www 주소</option>
+          </select>
+        </label>
+      )}
+      {mode === 'import' && <p className="text-xs text-slate-400">현재 연결의 대표 주소를 선택하세요. 기존 A와 CNAME을 유지하고 소유권 확인용 TXT를 추가합니다.</p>}
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="www.your-domain.com 또는 portfolio.your-domain.com"
+          placeholder={mode === 'domain' ? 'www.your-domain.com 또는 portfolio.your-domain.com' : 'your-domain.com'}
           spellCheck={false}
           autoComplete="off"
           autoCapitalize="off"
@@ -185,13 +201,8 @@ function EmptyState({
           {busy ? '추가 중…' : '도메인 추가'}
         </button>
       </div>
-      <p className="text-[11px] text-slate-600">
-        예시는 placeholder일 뿐입니다. 본인이 소유한 도메인의 서브도메인을 입력하세요.
-        루트 도메인(<span className="font-mono">example.com</span>)을 입력하면{' '}
-        &lsquo;www 사용하기&rsquo;를 안내해 드립니다.
-      </p>
 
-      <details className="group rounded-md border border-slate-800/60 bg-slate-950/40 text-xs text-slate-400 open:bg-slate-950/60">
+      {mode === 'domain' && <details className="group rounded-md border border-slate-800/60 bg-slate-950/40 text-xs text-slate-400 open:bg-slate-950/60">
         <summary className="cursor-pointer list-none px-3 py-2 text-slate-300 hover:text-slate-100 marker:hidden">
           <span className="select-none">DNS 설정 방법 — 처음 해보시나요?</span>
           <span className="ml-2 text-slate-600 group-open:hidden">▾</span>
@@ -203,9 +214,7 @@ function EmptyState({
             대표적으로 Cloudflare, Namecheap, GoDaddy, AWS Route 53, 가비아 등이 있습니다.
           </li>
           <li>
-            서브도메인만 지원합니다 — <span className="font-mono text-slate-300">app.example.com</span> ✅,{' '}
-            <span className="font-mono text-slate-500">example.com</span>(루트 도메인) ❌.
-            루트 도메인을 입력하면 <span className="font-mono">www.example.com</span> 사용을 안내해 드립니다.
+            서브도메인 연결에는 <span className="font-mono text-slate-300">app.example.com</span> 같은 주소를 입력하세요.
           </li>
           <li>
             입력란에 도메인을 넣을 때는 <span className="font-mono">https://</span> 또는 슬래시 없이 도메인만 입력하세요.
@@ -217,7 +226,7 @@ function EmptyState({
             쓰는 것을 추천합니다. 기존 서비스와 충돌하지 않습니다.
           </li>
         </ul>
-      </details>
+      </details>}
 
       {err && isApex && (
         <div className="space-y-2 rounded-md border border-sky-900/40 bg-sky-950/30 px-3 py-2.5 text-sm text-sky-200">
@@ -320,6 +329,15 @@ function PendingState({
 
       {records && records.txt === null && (
         <p className="text-sm font-medium text-emerald-300">CNAME 한 줄만 추가하면 됩니다.</p>
+      )}
+      {info.pair && (
+        <div className="space-y-3">
+          <p className="text-sm text-slate-300">대표 주소 <span className="font-mono">https://{info.pair.primary}</span></p>
+          {info.pair.records.map(record => (
+            <DnsRecordRow key={`${record.type}:${record.host}`} label={`${record.type} 레코드`}
+              host={record.host} value={record.value} valueLabel="Value" />
+          ))}
+        </div>
       )}
 
       {records && (
@@ -742,10 +760,10 @@ function ApplyingState({
     <div className="space-y-2 border-t border-slate-900 pt-3">
       <p className="text-sm text-slate-300">
         🔵 <span className="font-mono">{info.domain}</span>{' '}
-        <span className="text-slate-500">인증서 발급 중 — 보통 1-2분</span>
+        <span className="text-slate-500">{info.pair?.imported ? '기존 라우팅 관리 상태 확인 중' : '라우팅 및 인증서 준비 중'}</span>
       </p>
       <p className="text-[11px] text-slate-600">
-        cert-manager가 Let&apos;s Encrypt에서 인증서를 받고 있습니다. 발급이 끝나면 자동으로 활성 상태로 전환됩니다.
+        {info.certificateError ?? '라우팅과 인증서를 확인하면 활성 상태로 전환됩니다.'}
       </p>
       <button
         type="button"
@@ -775,7 +793,8 @@ function ActiveState({
   const [delErr, setDelErr] = useState<string | null>(null);
 
   const handleDelete = async (): Promise<void> => {
-    if (!confirm(`도메인 ${info.domain}을(를) 삭제하시겠습니까?`)) return;
+    const action = info.pair?.imported ? '관리 해제' : '삭제';
+    if (!confirm(`도메인 ${info.domain}을(를) ${action}하시겠습니까?`)) return;
     setDeleting(true);
     setDelErr(null);
     try {
@@ -822,6 +841,13 @@ function ActiveState({
           DNS 확인 완료: {new Date(info.verifiedAt).toLocaleString('ko-KR')}
         </p>
       )}
+      {info.pair && <p className="text-xs text-slate-400">연결된 주소 {info.domain} · {info.pair.alias}</p>}
+      {info.certificateExpiresAt && <p className="text-xs text-slate-400">
+        인증서 만료 {new Date(info.certificateExpiresAt).toLocaleString('ko-KR')}
+        {info.certificateRenewalAt && ` · 갱신 예정 ${new Date(info.certificateRenewalAt).toLocaleString('ko-KR')}`}
+        {info.certificateIssuing && ' · 갱신 중'}
+      </p>}
+      {info.certificateReady && info.certificateError && <p className="text-xs text-amber-300">{info.certificateError}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -830,7 +856,7 @@ function ActiveState({
           disabled={deleting}
           className="rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:border-red-700/40 hover:text-red-400 disabled:cursor-not-allowed disabled:text-slate-600"
         >
-          {deleting ? '삭제 중…' : '도메인 삭제'}
+          {deleting ? '처리 중…' : info.pair?.imported ? 'GitOps 관리 해제' : '도메인 삭제'}
         </button>
         {delErr && <span className="text-xs text-amber-400">{delErr}</span>}
       </div>
