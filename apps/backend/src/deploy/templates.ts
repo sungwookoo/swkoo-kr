@@ -37,7 +37,7 @@ export interface RenderParams {
   // deploy repo emits an extra custom-domain Ingress and adds it to
   // kustomization.yaml. When unset (most callers), no custom resources
   // are emitted — base <slug>.apps.swkoo.kr ingress stays alone.
-  customDomain?: { domain: string };
+  customDomain?: { domain: string; routeManifest?: string | null };
   // Persistent Storage Profile v0. Set when /api/deploy/preview detects
   // a Prisma SQLite app — or when the *existing* metadata.yaml in the
   // control repo already records one (preservation guard in
@@ -116,7 +116,7 @@ export function renderDeployRepoFiles(params: RenderParams): Record<string, stri
     [`${params.appName}/ingress.yaml`]: renderIngress(params),
   };
   if (params.customDomain) {
-    files[`${params.appName}/custom-domain-ingress.yaml`] = renderCustomDomainIngress({
+    files[`${params.appName}/custom-domain-ingress.yaml`] = params.customDomain.routeManifest ?? renderCustomDomainIngress({
       login: params.login,
       appName: params.appName,
       domain: params.customDomain.domain,

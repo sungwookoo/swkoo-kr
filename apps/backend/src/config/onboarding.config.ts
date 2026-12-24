@@ -45,6 +45,7 @@ export interface OnboardingConfig {
   // cert. Kept separate from appsDomain so verification tokens don't share
   // the user-app slug namespace.
   domainsBase: string; // e.g. "domains.swkoo.kr"
+  customDomainIpv4?: string;
 }
 
 export const onboardingConfig = registerAs(
@@ -75,5 +76,6 @@ export const onboardingConfig = registerAs(
     deployOwner: process.env.GITHUB_DEPLOY_OWNER ?? 'swkoo-deploy',
     appsDomain: process.env.APPS_DOMAIN ?? 'apps.swkoo.kr',
     domainsBase: process.env.DOMAINS_BASE ?? 'domains.swkoo.kr',
+    customDomainIpv4: process.env.CUSTOM_DOMAIN_IPV4 || undefined,
   })
 );

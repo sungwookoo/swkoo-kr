@@ -67,6 +67,10 @@ export class DnsResolver {
     });
   }
 
+  async resolveAAAA(name: string): Promise<string[]> {
+    return this.withRetry('AAAA', name, () => this.makeResolver().resolve6(name));
+  }
+
   private async withRetry<T>(
     kind: string,
     name: string,

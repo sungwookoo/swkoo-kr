@@ -2,8 +2,8 @@ import useSWR from 'swr';
 
 import { API_BASE_URL } from './api-base';
 
-export type CustomDomainStatus = 'pending' | 'verified' | 'applying' | 'active' | 'error';
-export type VerificationScheme = 'txt_cname' | 'cname_token';
+export type CustomDomainStatus = 'pending' | 'verified' | 'applying' | 'active' | 'removing' | 'error';
+export type VerificationScheme = 'txt_cname' | 'cname_token' | 'apex_www';
 
 export interface DomainDnsRecords {
   // null for the v0.2 cname_token scheme — CNAME alone is the proof.
@@ -24,6 +24,11 @@ export interface DomainInfo {
   suggestedSubdomain: string | null;
   certificateReady: boolean;
   certificateError: string | null;
+  certificateExpiresAt?: string;
+  certificateRenewalAt?: string;
+  certificateIssuing?: boolean;
+  pair?: { alias: string; primary: string; imported: boolean;
+    records: { type: 'A' | 'CNAME' | 'TXT'; host: string; value: string }[] };
   url: string | null;
 }
 
@@ -139,7 +144,8 @@ export function useDomain(login: string | null, repo: string | null): {
   const key = login && repo ? domainSwrKey(login, repo) : null;
   const { data, error, isLoading, mutate } = useSWR<DomainInfo>(key, fetcher, {
     revalidateOnFocus: true,
-    refreshInterval: (latest) => (latest?.status === 'applying' ? 5_000 : 0),
+    refreshInterval: latest => ['applying', 'removing'].includes(latest?.status ?? '') ? 5_000
+      : latest?.status === 'active' && latest.pair ? 30_000 : 0,
   });
   return {
     domain: data,
@@ -152,13 +158,14 @@ export function useDomain(login: string | null, repo: string | null): {
 export async function registerDomain(
   login: string,
   repo: string,
-  domain: string
+  domain: string,
+  options?: { primary: 'apex' | 'www'; importExisting: boolean }
 ): Promise<DomainInfo> {
   const response = await fetch(domainSwrKey(login, repo), {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ domain }),
+    body: JSON.stringify({ domain, ...options }),
   });
   if (!response.ok) {
     throw await toReasonedError(response, '도메인 등록 실패');
